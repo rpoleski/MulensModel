@@ -4,6 +4,8 @@ starting_parameters:
     t_0: gauss 2455380. 0.1
     u_0: uniform 0.001 1.
     t_E: gauss 20. 5.
+fit_constraints:
+    negative_blending_flux_sigma_mag: 20.
 min_values:
     u_0: 0.
     t_E: 0.

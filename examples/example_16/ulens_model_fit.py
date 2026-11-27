@@ -49,7 +49,7 @@ except Exception:
     raise ImportError('\nYou have to install MulensModel first!\n')
 
 
-__version__ = '0.61.0'
+__version__ = '0.61.1'
 
 
 class UlensModelFit(object):
@@ -1616,9 +1616,10 @@ class UlensModelFit(object):
                 conversion[key] = '\\Delta ' + conversion[key]
 
         if self._fit_constraints is not None:
-            if self._fit_constraints['prior']['compare theta star']:
-                if 'theta_E_alt' not in self._extra_parameters:
-                    self._extra_parameters.append("theta_E_alt")
+            if 'prior' in self._fit_constraints:
+                if self._fit_constraints['prior']['compare theta star']:
+                    if 'theta_E_alt' not in self._extra_parameters:
+                        self._extra_parameters.append("theta_E_alt")
 
             if 'posterior parsing' in self._fit_constraints:
                 settings = self._fit_constraints['posterior parsing']
