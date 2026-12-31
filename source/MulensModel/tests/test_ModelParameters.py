@@ -2,6 +2,8 @@ import unittest
 import pytest
 import numpy as np
 
+from scipy.integrate import solve_ivp
+
 import MulensModel as mm
 
 
@@ -1949,3 +1951,70 @@ class TestCassan08(unittest.TestCase):
         with self.assertRaisesRegex(
                 ValueError, "curvelinear parameterization"):
             standard.uniform_caustic_sampling
+
+
+def _get_s_numerical(params, dt):
+    """
+    Projected separation dt days after t_0_kep from numerical integration of equations of motion.
+    """
+    position = np.array([params.s, 0., params.s_z])
+    velocity = params.s * np.array([params.gamma_parallel, params.gamma_perp, params.gamma_z])
+    a_s = params.parameters.get('a_s', 1.)
+    GM = np.sum(velocity**2) * np.sum(position**2)**0.5 / (2. - 1. / a_s)
+
+    def derivative(_, y):
+        return np.concatenate((y[3:], -GM * y[:3] / np.sum(y[:3]**2)**1.5))
+
+    out = solve_ivp(derivative, (0., dt/365.25), np.concatenate((position, velocity)), rtol=1e-10, atol=1e-10)
+    return np.sqrt(out.y[0, -1]**2 + out.y[1, -1]**2)
+
+
+def test_get_s_keplerian_vs_numerical_integration():
+    """
+    Compare separation for circular and elliptical orbits to independent calculation for all signs of
+    radial velocity and s_z.
+    """
+    common = dict(t_0=2459000., u_0=0.1, t_E=30., q=0.5, s=1., alpha=90., dalpha_dt=40.)
+    orbits = [dict(ds_dt=ds_dt, s_z=s_z) for ds_dt in [-0.5, 0., 0.5] for s_z in [-0.3, 0.3]]
+    orbits += [dict(ds_dt=ds_dt, ds_z_dt=ds_z_dt) for ds_dt in [-0.5, 0.5] for ds_z_dt in [-0.9, 0.9]]
+    orbits += [dict(ds_dt=ds_dt, s_z=0.2, ds_z_dt=ds_z_dt, a_s=a_s)
+               for ds_dt in [-0.5, 0.5] for ds_z_dt in [-1., 0.1] for a_s in [0.8, 1.5]]
+    for orbit in orbits:
+        params = mm.ModelParameters({**common, **orbit})
+        for dt in [-30., 0.01, 100.]:
+            np.testing.assert_almost_equal(
+                params.get_s(2459000. + dt), _get_s_numerical(params, dt), decimal=6, err_msg=str(orbit))
+
+
+def test_keplerian_orbit_is_updated_after_change_of_reference_epoch():
+    """
+    Change of t_0_kep, also via t_0, should change the orbit.
+    """
+    kwargs = dict(t_0=2459000., u_0=0.1, t_E=30., q=0.5, s=1., alpha=90., dalpha_dt=40., ds_dt=0.5, s_z=-0.3)
+    params = mm.ModelParameters(kwargs)
+    np.testing.assert_almost_equal(params.get_s(2459000.), 1.)
+    params.t_0 = 2459050.
+    np.testing.assert_almost_equal(params.get_s(2459050.), 1.)
+    params.t_0_kep = 2459100.
+    np.testing.assert_almost_equal(params.get_s(2459100.), 1.)
+
+
+def test_setting_parameters_of_many_sources():
+    """
+    Setting parameters of 3rd source and t_eff_N should change parameters of given source.
+    """
+    params = mm.ModelParameters({
+        't_E': 20., 't_0_1': 0., 'u_0_1': 0.1, 't_0_2': 5., 't_eff_2': 2.,
+        't_0_3': 20., 'u_0_3': 0.1, 'rho_3': 0.01})
+    for (key, value) in {'t_0_3': 30., 'u_0_3': 0.2, 'rho_3': 0.03, 't_eff_2': 4.}.items():
+        setattr(params, key, value)
+        assert getattr(params, key) == value
+        assert params.parameters[key] == value
+
+    assert params.is_finite_source()
+    assert params._source_3_parameters.t_0 == 30.
+    assert params._source_3_parameters.u_0 == 0.2
+    assert params._source_3_parameters.rho == 0.03
+    assert params.u_0_2 == 0.2
+    with np.testing.assert_raises(AttributeError):
+        params.t_star_3 = 0.1

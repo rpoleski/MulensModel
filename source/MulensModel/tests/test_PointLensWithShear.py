@@ -49,3 +49,15 @@ def test_get_ps_with_shear_magnification_2():
     (point_lens, trajectory) = configure()
     test_pspl_shear = point_lens.get_magnification()
     np.testing.assert_almost_equal(test_pspl_shear[0], 11.7608836, decimal=5)
+
+
+def test_magnification_outside_caustic():
+    """
+    There are only 2 images outside caustic, hence, only 2 out of 4 roots of the polynomial should be used.
+    Expected values come from solving the lens equation numerically (independent of the polynomial).
+    """
+    parameters = mm.ModelParameters({
+        't_0': 0., 'u_0': 0.1, 't_E': 1., 'convergence_K': 0., 'shear_G': complex(0.1, 0.), 'alpha': 0.})
+    trajectory = mm.Trajectory(x=np.array([0.05, 0.5, 1.5]), y=np.array([0.03, 0.3, -0.4]), parameters=parameters)
+    magnification = mm.PointSourcePointLensWithShearMagnification(trajectory=trajectory).get_magnification()
+    np.testing.assert_almost_equal(magnification, [11.248626211524, 1.760982849076, 1.083322722853])

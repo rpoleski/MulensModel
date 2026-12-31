@@ -134,6 +134,22 @@ class ModelParameters(object):
         else:
             return object.__getattribute__(self, item)
 
+    def __setattr__(self, item, value):
+        """
+        Parameters of sources that do not have their own setters below (i.e., t_eff_N and
+        all parameters of 3rd, 4th etc. source) have to be passed to the parameters of given source.
+        """
+        (head, end) = self._split_parameter_name(item)
+        if end is None or head not in self._all_source_params_head or hasattr(type(self), item):
+            object.__setattr__(self, item, value)
+            return
+
+        if item not in self.parameters:
+            raise AttributeError('{:} is not a parameter of this model.'.format(item))
+
+        setattr(self.__getattr__('_source_{:}_parameters'.format(end)), head, value)
+        self.parameters[item] = value
+
     def _split_parameter_name(self, parameter):
         """
         Split ABC_DEF_n into ABC_DEF (str) and n (int). For parameters like t_0 or rho, n is None.
@@ -199,6 +215,8 @@ class ModelParameters(object):
         for key in keys:
             if key in parameter_to_type:
                 out[parameter_to_type[key]] = True
+            elif self._split_parameter_name(key)[0] in self._finite_source_params_head:
+                out['finite source'] = True  # 3rd source etc.
 
         if out['keplerian motion'] and not out['elliptical keplerian motion']:
             out['circular keplerian motion'] = True
@@ -1914,7 +1932,7 @@ class ModelParameters(object):
             raise ValueError('Keplerian orbital motion cannot have velocity = 0')
 
         position = np.array([self.s, 0, self.s_z])
-        new_input = [*list(position), *list(gamma)]
+        new_input = [*list(position), *list(gamma), self.t_0_kep]
         if self._type['elliptical keplerian motion']:
             new_input.append(self.a_s)
 
@@ -1945,9 +1963,8 @@ class ModelParameters(object):
         h = np.cross(position, velocity)
         self._lens_keplerian['inclination'] = np.arctan2(np.sqrt(h[0]**2+h[1]**2), h[2]) * 180. / np.pi
         self._lens_keplerian['Omega_node'] = np.arctan2(h[0], -h[1]) * 180. / np.pi
-        gamma_012 = np.sqrt(np.sum(gamma**2))
-        gamma_02 = np.sqrt(gamma[0]**2+gamma[2]**2)
-        phi_0 = np.arctan2(-gamma[0]*gamma_012, gamma[2]*gamma_02)
+        # For circular orbit: z = a * sin(phi_0) * sin(i) and v_z = v * cos(phi_0) * sin(i).
+        phi_0 = np.arctan2(position[2] / a, velocity[2] / np.sqrt(np.sum(velocity**2)))
         self._lens_keplerian['argument_of_latitude_reference'] = phi_0 * 180. / np.pi
         self._lens_keplerian['epoch_reference'] = self.t_0_kep
 
@@ -1982,6 +1999,8 @@ class ModelParameters(object):
         cos_E = (cos_nu + eccentricity) / (1. + eccentricity * cos_nu)
         cos_E = np.clip(cos_E, -1., 1.)
         E = np.arccos(cos_E)
+        if np.dot(position, velocity) < 0.:  # The separation decreases, i.e., it's before periapsis.
+            E = -E
         self._lens_keplerian['periapsis_epoch'] = self.t_0_kep - (E - eccentricity * np.sin(E)) / n
 
     @property
