@@ -78,6 +78,7 @@ class Trajectory(object):
     _get_delta_annual_last = None
     _get_delta_annual_last_index = None
     _get_delta_satellite_results = dict()
+    _max_results_remembered = 1000
 
     def __init__(self, times=None, parameters=None, x=None, y=None, parallax=None,
                  coords=None, satellite_skycoord=None, earth_coords=None):
@@ -305,7 +306,7 @@ class Trajectory(object):
         out_e = np.dot(delta_s, self.coords.east_projected)
 
         out = {'N': out_n, 'E': out_e}
-        Trajectory._get_delta_annual_results[index] = out
+        self._remember_result(Trajectory._get_delta_annual_results, index, out)
         Trajectory._get_delta_annual_last_index = index + tuple()
         Trajectory._get_delta_annual_last = out
         return out
@@ -315,12 +316,14 @@ class Trajectory(object):
         calculates differences of Earth and satellite positions
         projected on the plane of the sky at event position
         """
-        index = (self.coords.ra.value, self.coords.dec.value, tuple(self._times.tolist()))
+        satellite = self.satellite_skycoord
+        # There can be many satellites observing at the same epochs, hence, positions are part of the index.
+        positions = satellite.cartesian.xyz.value.tobytes()
+        index = (self.coords.ra.value, self.coords.dec.value, tuple(self._times.tolist()), positions)
         if index in Trajectory._get_delta_satellite_results.keys():
             return Trajectory._get_delta_satellite_results[index]
 
         # Transform the satellite ephemerides.
-        satellite = self.satellite_skycoord
         satellite.transform_to(frame=self.coords.frame)
 
         # Project the satellite parallax effect based on the direction of
@@ -334,8 +337,18 @@ class Trajectory(object):
         delta_satellite['E'] = -dot(satellite.cartesian, east_projected).value
         delta_satellite['D'] = -dot(satellite.cartesian, direction).value
 
-        Trajectory._get_delta_satellite_results[index] = delta_satellite
+        self._remember_result(Trajectory._get_delta_satellite_results, index, delta_satellite)
         return delta_satellite
+
+    def _remember_result(self, results, index, value):
+        """
+        Add value to a dict with results that are remembered. The oldest one is removed if there are too many.
+        Without that the memory used grows with every model evaluated if t_0_par changes.
+        """
+        if len(results) >= self._max_results_remembered:
+            results.pop(next(iter(results)))
+
+        results[index] = value
 
     def _get_shifts_xallarap(self):
         """calculate shifts caused by xallarap effect"""
