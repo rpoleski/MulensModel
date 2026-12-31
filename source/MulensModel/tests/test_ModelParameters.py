@@ -1997,3 +1997,24 @@ def test_keplerian_orbit_is_updated_after_change_of_reference_epoch():
     np.testing.assert_almost_equal(params.get_s(2459050.), 1.)
     params.t_0_kep = 2459100.
     np.testing.assert_almost_equal(params.get_s(2459100.), 1.)
+
+
+def test_setting_parameters_of_many_sources():
+    """
+    Setting parameters of 3rd source and t_eff_N should change parameters of given source.
+    """
+    params = mm.ModelParameters({
+        't_E': 20., 't_0_1': 0., 'u_0_1': 0.1, 't_0_2': 5., 't_eff_2': 2.,
+        't_0_3': 20., 'u_0_3': 0.1, 'rho_3': 0.01})
+    for (key, value) in {'t_0_3': 30., 'u_0_3': 0.2, 'rho_3': 0.03, 't_eff_2': 4.}.items():
+        setattr(params, key, value)
+        assert getattr(params, key) == value
+        assert params.parameters[key] == value
+
+    assert params.is_finite_source()
+    assert params._source_3_parameters.t_0 == 30.
+    assert params._source_3_parameters.u_0 == 0.2
+    assert params._source_3_parameters.rho == 0.03
+    assert params.u_0_2 == 0.2
+    with np.testing.assert_raises(AttributeError):
+        params.t_star_3 = 0.1

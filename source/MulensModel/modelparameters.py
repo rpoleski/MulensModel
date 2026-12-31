@@ -134,6 +134,22 @@ class ModelParameters(object):
         else:
             return object.__getattribute__(self, item)
 
+    def __setattr__(self, item, value):
+        """
+        Parameters of sources that do not have their own setters below (i.e., t_eff_N and
+        all parameters of 3rd, 4th etc. source) have to be passed to the parameters of given source.
+        """
+        (head, end) = self._split_parameter_name(item)
+        if end is None or head not in self._all_source_params_head or hasattr(type(self), item):
+            object.__setattr__(self, item, value)
+            return
+
+        if item not in self.parameters:
+            raise AttributeError('{:} is not a parameter of this model.'.format(item))
+
+        setattr(self.__getattr__('_source_{:}_parameters'.format(end)), head, value)
+        self.parameters[item] = value
+
     def _split_parameter_name(self, parameter):
         """
         Split ABC_DEF_n into ABC_DEF (str) and n (int). For parameters like t_0 or rho, n is None.
@@ -199,6 +215,8 @@ class ModelParameters(object):
         for key in keys:
             if key in parameter_to_type:
                 out[parameter_to_type[key]] = True
+            elif self._split_parameter_name(key)[0] in self._finite_source_params_head:
+                out['finite source'] = True  # 3rd source etc.
 
         if out['keplerian motion'] and not out['elliptical keplerian motion']:
             out['circular keplerian motion'] = True
