@@ -194,6 +194,24 @@ class TestT0X(unittest.TestCase):
         np.testing.assert_almost_equal(model_params.t_0_kep, self.params['t_0'] + 5.)
 
 
+def test_default_reference_epochs_for_many_sources():
+    """
+    By default, t_0_par and t_0_kep are equal to t_0_1 and are the same for every source.
+    """
+    kwargs = {'t_0_1': 2457000., 'u_0_1': 0.1, 't_0_2': 2457040., 'u_0_2': 0.2, 't_E': 30.,
+              's': 1.1, 'q': 0.1, 'alpha': 20., 'ds_dt': 0.5, 'dalpha_dt': 10., 'pi_E_N': 0.3, 'pi_E_E': 0.2}
+    params = mm.ModelParameters(kwargs)
+    for t_0_1 in [2457000., 2457010.]:
+        params.t_0_1 = t_0_1
+        for params_ in [params, params.source_1_parameters, params.source_2_parameters]:
+            assert params_.t_0_par == t_0_1
+            assert params_.t_0_kep == t_0_1
+
+    params = mm.ModelParameters({**kwargs, 't_0_par': 2456990.})
+    assert params.source_2_parameters.t_0_par == 2456990.
+    assert params.source_2_parameters.t_0_kep == 2456990.
+
+
 def test_positive_t_E():
     """
     Check if t_E is positive when t_eff is given, even if u_0 is negative.

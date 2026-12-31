@@ -36,6 +36,9 @@ class ModelParameters(object):
     _finite_source_params_head = ['rho', 't_star']
     _all_source_params_head = _primary_source_params_head + _finite_source_params_head
     _t_0_ref_types = ['par', 'kep', 'xi']
+    # Default reference epoch for t_0_par and t_0_kep - it is set only for parameters of each source in
+    # multi-source models, because all sources need the same reference epoch.
+    _t_0_reference = None
 
     def __init__(self, parameters):
         if not isinstance(parameters, dict):
@@ -80,6 +83,7 @@ class ModelParameters(object):
                 # Below we're changing private property of an instance of this class that is not self.
                 self.__getattr__('_source_{0}_parameters'.format(i + 1))._main = False
 
+            self._update_sources_t_0_reference(parameters.get('t_0_1'))
             if self.is_xallarap:
                 self._update_sources_xallarap_reference()
 
@@ -88,6 +92,13 @@ class ModelParameters(object):
             raise ValueError(msg.format(parameters))
 
         self._set_parameters(parameters)
+
+    def _update_sources_t_0_reference(self, t_0_1):
+        """
+        Make sure that all sources have the same default t_0_par and t_0_kep.
+        """
+        for i in range(self.n_sources):
+            self.__getattr__('_source_{0}_parameters'.format(i+1))._t_0_reference = t_0_1
 
     def _update_sources_xallarap_reference(self):
         """
@@ -1217,6 +1228,8 @@ class ModelParameters(object):
         if 't_0_par' not in self.parameters.keys():
             if 't_0_kep' in self.parameters.keys():
                 return self.parameters['t_0_kep']
+            elif self._t_0_reference is not None:
+                return self._t_0_reference
             elif 't_0' in self.parameters.keys():
                 return self.parameters['t_0']
             elif self.n_sources > 1:
@@ -1416,6 +1429,8 @@ class ModelParameters(object):
         if 't_0_kep' not in self.parameters.keys():
             if 't_0_par' in self.parameters.keys():
                 return self.parameters['t_0_par']
+            elif self._t_0_reference is not None:
+                return self._t_0_reference
             elif 't_0' in self.parameters.keys():
                 return self.parameters['t_0']
             elif self.n_sources > 1:
@@ -1608,6 +1623,7 @@ class ModelParameters(object):
     def t_0_1(self, new_t_0_1):
         self.parameters['t_0_1'] = new_t_0_1
         self._source_1_parameters.t_0 = new_t_0_1
+        self._update_sources_t_0_reference(new_t_0_1)
 
     @property
     def t_0_2(self):
