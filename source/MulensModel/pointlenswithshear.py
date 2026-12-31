@@ -54,12 +54,10 @@ class PointSourcePointLensWithShearMagnification(_PointLensMagnification):
 
         magnification = []
         const = (1. - convergence_K)**2
-        for coeffs in coeffs_array:
+        for (coeffs, zeta_) in zip(coeffs_array, zeta):
             mag = 0.
             roots = np.polynomial.polynomial.polyroots(coeffs)
-            for root in roots:
-                if root == 0:
-                    continue
+            for root in self._select_images(roots[roots != 0], zeta_, convergence_K, shear_G):
                 root_conj = np.conjugate(root)
                 mag += 1. / abs(
                     const -
@@ -70,6 +68,16 @@ class PointSourcePointLensWithShearMagnification(_PointLensMagnification):
         self._test_magnification_values(magnification)
 
         return magnification
+
+    def _select_images(self, roots, zeta, convergence_K, shear_G):
+        """
+        Select polynomial roots that are solutions of the lens equation. The polynomial always has up to 4 roots,
+        but there are only 2 images outside caustics. The same method is used for binary lenses.
+        """
+        roots_conj = np.conjugate(roots)
+        solutions = (zeta + shear_G * roots_conj + 1. / roots_conj) / (1. - convergence_K)
+
+        return [root for (i, root) in enumerate(roots) if np.argmin(np.abs(solutions - root)) == i]
 
     def _test_magnification_values(self, magnification):
         """
