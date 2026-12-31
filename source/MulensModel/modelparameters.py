@@ -1914,7 +1914,7 @@ class ModelParameters(object):
             raise ValueError('Keplerian orbital motion cannot have velocity = 0')
 
         position = np.array([self.s, 0, self.s_z])
-        new_input = [*list(position), *list(gamma)]
+        new_input = [*list(position), *list(gamma), self.t_0_kep]
         if self._type['elliptical keplerian motion']:
             new_input.append(self.a_s)
 
@@ -1945,9 +1945,8 @@ class ModelParameters(object):
         h = np.cross(position, velocity)
         self._lens_keplerian['inclination'] = np.arctan2(np.sqrt(h[0]**2+h[1]**2), h[2]) * 180. / np.pi
         self._lens_keplerian['Omega_node'] = np.arctan2(h[0], -h[1]) * 180. / np.pi
-        gamma_012 = np.sqrt(np.sum(gamma**2))
-        gamma_02 = np.sqrt(gamma[0]**2+gamma[2]**2)
-        phi_0 = np.arctan2(-gamma[0]*gamma_012, gamma[2]*gamma_02)
+        # For circular orbit: z = a * sin(phi_0) * sin(i) and v_z = v * cos(phi_0) * sin(i).
+        phi_0 = np.arctan2(position[2] / a, velocity[2] / np.sqrt(np.sum(velocity**2)))
         self._lens_keplerian['argument_of_latitude_reference'] = phi_0 * 180. / np.pi
         self._lens_keplerian['epoch_reference'] = self.t_0_kep
 
@@ -1982,6 +1981,8 @@ class ModelParameters(object):
         cos_E = (cos_nu + eccentricity) / (1. + eccentricity * cos_nu)
         cos_E = np.clip(cos_E, -1., 1.)
         E = np.arccos(cos_E)
+        if np.dot(position, velocity) < 0.:  # The separation decreases, i.e., it's before periapsis.
+            E = -E
         self._lens_keplerian['periapsis_epoch'] = self.t_0_kep - (E - eccentricity * np.sin(E)) / n
 
     @property
