@@ -595,6 +595,9 @@ class FitData(object):
         if self.model.parameters.is_xallarap:
             raise NotImplementedError('Gradient for xallarap models is not implemented yet')
 
+        if self.dataset.chi2_fmt != 'flux':
+            raise NotImplementedError("chi^2 gradient is implemented only for datasets with chi2_fmt = 'flux'")
+
     def get_chi2_gradient(self, parameters):
         """
         Fits fluxes and calculates chi^2 gradient (also called Jacobian), i.e.,
@@ -633,6 +636,9 @@ class FitData(object):
             gradient: *float* or *np.ndarray*
                 chi^2 gradient
         """
+        if isinstance(parameters, str):
+            parameters = [parameters]
+
         self._check_for_gradient_implementation(parameters)
 
         # Calculate factor
@@ -641,6 +647,9 @@ class FitData(object):
 
         gradient = self.get_d_A_d_params_for_point_lens_model(parameters)
         for (key, value) in gradient.items():
+            if self.dataset.n_epochs == len(value):  # Magnification was calculated for bad data as well.
+                value = value[self.dataset.good]
+
             gradient[key] = np.sum((flux_factor[self.dataset.good] * value))
 
         if len(parameters) == 1:

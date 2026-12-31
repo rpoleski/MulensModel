@@ -148,25 +148,24 @@ class _PointLensMagnification(_AbstractMagnification):
         d_u_d_y = self.trajectory.y / self.u_
         dt = self.trajectory.times - as_dict['t_0']
 
-        # Exactly 2 out of (u_0, t_E, t_eff) must be defined and gradient depends on which ones are defined.
+        # First, derivatives of t_E and u_0 with respect to the parameters that define them.
         t_E = self.trajectory.parameters.t_E
-        t_eff = self.trajectory.parameters.t_eff
-        if 't_eff' not in as_dict:
-            d_u_d_params['t_0'] = -d_u_d_x / t_E
-            d_u_d_params['u_0'] = d_u_d_y
-            d_u_d_params['t_E'] = d_u_d_x * -dt / t_E**2
-        elif 't_E' not in as_dict:
-            d_u_d_params['t_0'] = -d_u_d_x * as_dict['u_0'] / t_eff
-            d_u_d_params['u_0'] = (d_u_d_y + d_u_d_x * dt / t_eff)
-            d_u_d_params['t_eff'] = (d_u_d_x * -dt * as_dict['u_0'] / t_eff**2)
-        elif 'u_0' not in as_dict:
-            d_u_d_params['t_0'] = -d_u_d_x / t_E
-            d_u_d_params['t_E'] = (d_u_d_x * dt - d_u_d_y * t_eff) / t_E**2
-            d_u_d_params['t_eff'] = d_u_d_y / t_E
-        else:
-            raise KeyError(
-                'Something is wrong with ModelParameters in ' +
-                'FitData.calculate_chi2_gradient():\n', as_dict)
+        if 't_E' in as_dict:
+            d_t_E = {'t_E': 1.}
+        elif 'rho' in as_dict and 't_star' in as_dict:  # t_E = t_star / rho
+            d_t_E = {'rho': -t_E / as_dict['rho']}
+        else:  # t_E = t_eff / |u_0|
+            d_t_E = {'t_eff': 1. / abs(as_dict['u_0']), 'u_0': -t_E / as_dict['u_0']}
+
+        if 'u_0' in as_dict:
+            d_u_0 = {'u_0': 1.}
+        else:  # u_0 = t_eff / t_E
+            d_u_0 = {key: -as_dict['t_eff'] * value / t_E**2 for (key, value) in d_t_E.items()}
+            d_u_0['t_eff'] = 1. / t_E
+
+        d_u_d_params['t_0'] = -d_u_d_x / t_E
+        for key in set(d_t_E) | set(d_u_0):
+            d_u_d_params[key] = d_u_d_x * -dt / t_E**2 * d_t_E.get(key, 0.) + d_u_d_y * d_u_0.get(key, 0.)
 
         # Below we deal with parallax only.
         if 'pi_E_N' in parameters or 'pi_E_E' in parameters:
@@ -389,7 +388,8 @@ class FiniteSourceUniformGould94Magnification(_PointLensMagnification):
         d_A_d_params = {}
         for key in parameters:
             if key == 'rho':
-                d_A_d_params[key] = self.get_d_A_d_rho()
+                # The second term is non-zero only if t_E is defined by rho and t_star.
+                d_A_d_params[key] = self.get_d_A_d_rho() + d_u_d_params[key] * d_A_d_u
             else:
                 d_A_d_params[key] = d_u_d_params[key] * d_A_d_u
 
@@ -407,8 +407,7 @@ class FiniteSourceUniformGould94Magnification(_PointLensMagnification):
                 Derivative dA/drho evaluated at each epoch.
 
         """
-        d_A_d_rho = self.pspl_magnification
-        d_A_d_rho *= -self.u_ * self.db0 / self.trajectory.parameters.rho**2
+        d_A_d_rho = -self.pspl_magnification * self.u_ * self.db0 / self.trajectory.parameters.rho**2
 
         return d_A_d_rho
 

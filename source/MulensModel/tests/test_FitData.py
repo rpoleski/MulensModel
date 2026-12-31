@@ -1281,3 +1281,61 @@ class Test1L3S(Test2L2S):
 # properties:
 #   chi2, chi2_per_point, source_flux, source_fluxes, blend_flux, q_flux,
 #   dataset, model
+
+
+def _get_event_for_gradient(params, bad=None, chi2_fmt='flux'):
+    """
+    Event with a single dataset, that is used for tests of gradient
+    """
+    time = np.linspace(-40., 40., 61)
+    flux = 10. + 300. / (1. + (time / 9.)**2) + np.sin(7. * time)
+    data = mm.MulensData([time, flux, time * 0. + 0.5], phot_fmt='flux', bad=bad, chi2_fmt=chi2_fmt)
+    model = mm.Model(params)
+    if 'rho' in params:
+        model.default_magnification_method = 'finite_source_uniform_Gould94'
+
+    return mm.Event(data, model)
+
+
+@pytest.mark.parametrize('params', [
+    {'t_0': 1., 'u_0': 0.2, 't_E': 20.}, {'t_0': 1., 'u_0': 0.2, 't_eff': 4.}, {'t_0': 1., 'u_0': -0.2, 't_eff': 4.},
+    {'t_0': 1., 't_E': 20., 't_eff': 4.}, {'t_0': 1., 'u_0': 0.4, 't_E': 20., 'rho': 0.05},
+    {'t_0': 1., 'u_0': 0.4, 't_star': 1., 'rho': 0.05}])
+def test_chi2_gradient_vs_numerical(params):
+    """
+    Compare chi2 gradient to numerical derivatives for different parameterizations.
+    Gradient is calculated twice to make sure that it doesn't change internal variables.
+    """
+    keys = [key for key in params if key != 't_star']
+    event = _get_event_for_gradient(params)
+    gradients = [event.get_chi2_gradient(keys), event.calculate_chi2_gradient(keys)]
+    for (i, key) in enumerate(keys):
+        step = 1e-5 * abs(params[key])
+        chi2 = [_get_event_for_gradient({**params, key: params[key] + sign * step}).get_chi2() for sign in [1., -1.]]
+        expected = (chi2[0] - chi2[1]) / (2. * step)
+        for gradient in gradients:
+            # Interpolated derivative of B_0 is less accurate for large u/rho.
+            np.testing.assert_allclose(gradient[i], expected, rtol=0.02 if key == 'rho' else 1e-3, err_msg=key)
+
+
+def test_chi2_gradient_str_and_bad_data():
+    """
+    Parameters can be str. Gradient should also work if magnification was calculated for bad data.
+    """
+    bad = np.zeros(61, dtype=bool)
+    bad[10:14] = True
+    event = _get_event_for_gradient({'t_0': 1., 'u_0': 0.2, 't_E': 20.}, bad=bad)
+    expected = event.get_chi2_gradient(['t_0', 'u_0'])
+    fit = event.fits[0]
+    assert fit.get_chi2_gradient('t_0') == expected[0]
+    event.get_chi2_per_point(bad=True)
+    np.testing.assert_almost_equal(event.calculate_chi2_gradient(['t_0', 'u_0']), expected)
+
+
+def test_chi2_gradient_mag_raises_not_implemented():
+    """
+    chi2 gradient is implemented only for datasets with chi2_fmt='flux'.
+    """
+    event = _get_event_for_gradient({'t_0': 1., 'u_0': 0.2, 't_E': 20.}, chi2_fmt='mag')
+    with pytest.raises(NotImplementedError):
+        event.get_chi2_gradient(['t_0', 'u_0', 't_E'])
